@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
@@ -44,17 +43,23 @@ public class CompraService {
     private final EntradaRepository entradaRepository;
     private final ApplicationEventPublisher eventoPublisher;
     private final ComprobanteStorageService comprobanteStorage;
+    private final CodigoEntradaService codigoEntradaService;
+    private final TicketService ticketService;
 
     public CompraService(CompraRepository compraRepository, FuncionRepository funcionRepository,
             AsientoRepository asientoRepository, EntradaRepository entradaRepository,
             ApplicationEventPublisher eventoPublisher,
-            ComprobanteStorageService comprobanteStorage) {
+            ComprobanteStorageService comprobanteStorage,
+            CodigoEntradaService codigoEntradaService,
+            TicketService ticketService) {
         this.compraRepository = compraRepository;
         this.funcionRepository = funcionRepository;
         this.asientoRepository = asientoRepository;
         this.entradaRepository = entradaRepository;
         this.eventoPublisher = eventoPublisher;
         this.comprobanteStorage = comprobanteStorage;
+        this.codigoEntradaService = codigoEntradaService;
+        this.ticketService = ticketService;
     }
 
     public List<Compra> findAll() {
@@ -162,7 +167,8 @@ public class CompraService {
         List<Entrada> entradas = new ArrayList<>();
         for (Asiento asiento : asientos) {
             Entrada entrada = new Entrada();
-            entrada.setCodigo(UUID.randomUUID().toString().substring(0, 12));
+            String codigo = codigoEntradaService.generar();
+            entrada.setCodigo(codigo);
             entrada.setCompra(compra);
             entrada.setFuncion(funcion);
             entrada.setAsiento(asiento);
@@ -184,22 +190,24 @@ public class CompraService {
                     "Uno de los asientos elegidos ya no está disponible para esta función");
         }
 
+        List<DatosTicket> datos = armarDatosTickets(entradas, funcion);
+        ticketService.crearTickets(datos);
+
         compra.setTotal(total);
         compra.setMontoTotal(total.doubleValue());
         Compra confirmada = compraRepository.saveAndFlush(compra);
 
-        publicarConfirmacion(confirmada, usuario, funcion, total, entradas);
+        publicarConfirmacion(confirmada, usuario, total, datos);
         return confirmada;
     }
 
     /**
-     * Arma los datos planos de un ticket por cada butaca comprada y publica el
-     * evento. Se hace aca, dentro de la transaccion, porque es el unico momento
-     * en que las entidades estan mapeadas y se pueden leer las relaciones
-     * (funcion -> obra, sala -> teatro, asiento -> tipo).
+     * Arma los datos planos de un ticket por cada butaca comprada. Se hace aca,
+     * dentro de la transaccion, porque es el unico momento en que las entidades
+     * estan mapeadas y se pueden leer las relaciones (funcion -> obra, sala ->
+     * teatro, asiento -> tipo).
      */
-    private void publicarConfirmacion(Compra compra, Usuario usuario, Funcion funcion,
-            BigDecimal total, List<Entrada> entradas) {
+    private List<DatosTicket> armarDatosTickets(List<Entrada> entradas, Funcion funcion) {
         List<DatosTicket> datos = new ArrayList<>();
         for (Entrada entrada : entradas) {
             Asiento asiento = entrada.getAsiento();
@@ -208,7 +216,7 @@ public class CompraService {
             Obra obra = funcion.getObra();
             datos.add(new DatosTicket(
                     entrada.getId(),
-                    TicketService.nuevoCodigo(),
+                    entrada.getCodigo(),
                     obra.getTitulo(),
                     obra.getClasificacion(),
                     funcion.getFechaHora(),
@@ -218,7 +226,14 @@ public class CompraService {
                     asiento.getNumero(),
                     entrada.getPrecioPagado()));
         }
+        return datos;
+    }
 
+    /**
+     * Publica el evento que dispara el mail de confirmacion despues del commit.
+     */
+    private void publicarConfirmacion(Compra compra, Usuario usuario,
+            BigDecimal total, List<DatosTicket> datos) {
         String email = compra.getTitularEmail() != null
                 ? compra.getTitularEmail()
                 : usuario.getEmail();

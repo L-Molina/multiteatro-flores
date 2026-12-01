@@ -3,11 +3,8 @@ package com.tpouade.multiteatro.service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tpouade.multiteatro.model.Ticket;
@@ -26,7 +23,7 @@ public class TicketService {
         this.entradaRepository = entradaRepository;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public List<Ticket> crearTickets(List<DatosTicket> datos) {
         if (datos == null || datos.isEmpty()) {
             return List.of();
@@ -58,10 +55,6 @@ public class TicketService {
             tickets.add(t);
         }
         return ticketRepository.saveAllAndFlush(tickets);
-    }
-
-    public static String nuevoCodigo() {
-        return "TCK-" + UUID.randomUUID().toString().substring(0, 10).toUpperCase(Locale.ROOT);
     }
 
     public List<Ticket> findAll() {
