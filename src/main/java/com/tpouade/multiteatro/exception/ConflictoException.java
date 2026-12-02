@@ -6,7 +6,19 @@ package com.tpouade.multiteatro.exception;
  */
 public class ConflictoException extends RuntimeException {
 
+    private final String codigo;
+
     public ConflictoException(String mensaje) {
         super(mensaje);
+        this.codigo = "CONFLICTO";
+    }
+
+    public ConflictoException(String codigo, String mensaje) {
+        super(mensaje);
+        this.codigo = codigo;
+    }
+
+    public String getCodigo() {
+        return codigo;
     }
 }

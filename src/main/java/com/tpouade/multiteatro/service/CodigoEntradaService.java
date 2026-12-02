@@ -10,8 +10,9 @@ import com.tpouade.multiteatro.repository.EntradaRepository;
 @Service
 public class CodigoEntradaService {
 
-    private static final String PREFIJO = "MTF-";
-    private static final int LONGITUD_UUID = 12;
+    /** Formato canonico de la entrada: TCK- + 10 caracteres alfanumericos. */
+    private static final String PREFIJO = "TCK-";
+    private static final int LONGITUD_CODIGO = 10;
     private static final int MAX_INTENTOS = 5;
 
     private final EntradaRepository entradaRepository;
@@ -25,7 +26,7 @@ public class CodigoEntradaService {
             String codigo = PREFIJO + UUID.randomUUID()
                     .toString()
                     .replace("-", "")
-                    .substring(0, LONGITUD_UUID)
+                    .substring(0, LONGITUD_CODIGO)
                     .toUpperCase(Locale.ROOT);
             if (!entradaRepository.existsByCodigo(codigo)) {
                 return codigo;

@@ -116,6 +116,6 @@ public class FuncionController {
         Funcion funcion = funcionService.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Función no encontrada"));
         autorizacionService.requiereAdminDeTeatro(actual, funcion.getSala().getTeatro());
-        funcionService.deleteById(id);
+        funcionService.eliminar(id);
     }
 }

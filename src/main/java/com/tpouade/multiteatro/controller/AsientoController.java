@@ -91,6 +91,6 @@ public class AsientoController {
         Usuario actual = contextoSesion.usuarioActual(request);
         Asiento asiento = asientoService.findById(id).orElseThrow(() -> new RecursoNoEncontradoException("Asiento no encontrado"));
         autorizacionService.requiereAdminDeTeatro(actual, asiento.getSala().getTeatro());
-        asientoService.deleteById(id);
+        asientoService.eliminar(id);
     }
 }

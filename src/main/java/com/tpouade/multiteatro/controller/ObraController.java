@@ -75,9 +75,6 @@ public class ObraController {
     public void deleteObra(@PathVariable Long id, HttpServletRequest request) {
         Usuario actual = contextoSesion.usuarioActual(request);
         autorizacionService.requiereRol(actual, Usuario.Rol.ADMIN);
-        if (obraService.findById(id).isEmpty()) {
-            throw new RecursoNoEncontradoException("Obra no encontrada");
-        }
-        obraService.deleteById(id);
+        obraService.eliminar(id);
     }
 }

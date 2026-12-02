@@ -5,7 +5,9 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
@@ -13,7 +15,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.tpouade.multiteatro.dto.CompraDetalleDTO;
 import com.tpouade.multiteatro.dto.CompraRequest;
+import com.tpouade.multiteatro.dto.CompraResumenDTO;
 import com.tpouade.multiteatro.exception.AccesoDenegadoException;
 import com.tpouade.multiteatro.exception.AsientoNoDisponibleException;
 import com.tpouade.multiteatro.exception.RecursoNoEncontradoException;
@@ -25,11 +29,13 @@ import com.tpouade.multiteatro.model.Funcion;
 import com.tpouade.multiteatro.model.Obra;
 import com.tpouade.multiteatro.model.Sala;
 import com.tpouade.multiteatro.model.Teatro;
+import com.tpouade.multiteatro.model.Ticket;
 import com.tpouade.multiteatro.model.Usuario;
 import com.tpouade.multiteatro.repository.AsientoRepository;
 import com.tpouade.multiteatro.repository.CompraRepository;
 import com.tpouade.multiteatro.repository.EntradaRepository;
 import com.tpouade.multiteatro.repository.FuncionRepository;
+import com.tpouade.multiteatro.repository.TicketRepository;
 
 import jakarta.transaction.Transactional;
 
@@ -45,13 +51,17 @@ public class CompraService {
     private final ComprobanteStorageService comprobanteStorage;
     private final CodigoEntradaService codigoEntradaService;
     private final TicketService ticketService;
+    private final TicketRepository ticketRepository;
+    private final CompraMapper compraMapper;
 
     public CompraService(CompraRepository compraRepository, FuncionRepository funcionRepository,
             AsientoRepository asientoRepository, EntradaRepository entradaRepository,
             ApplicationEventPublisher eventoPublisher,
             ComprobanteStorageService comprobanteStorage,
             CodigoEntradaService codigoEntradaService,
-            TicketService ticketService) {
+            TicketService ticketService,
+            TicketRepository ticketRepository,
+            CompraMapper compraMapper) {
         this.compraRepository = compraRepository;
         this.funcionRepository = funcionRepository;
         this.asientoRepository = asientoRepository;
@@ -60,14 +70,39 @@ public class CompraService {
         this.comprobanteStorage = comprobanteStorage;
         this.codigoEntradaService = codigoEntradaService;
         this.ticketService = ticketService;
+        this.ticketRepository = ticketRepository;
+        this.compraMapper = compraMapper;
     }
 
-    public List<Compra> findAll() {
-        return compraRepository.findAll();
+    /** SUPERADMIN ve todas; el resto, solo las suyas. Una query para entradas. */
+    public List<CompraResumenDTO> listar(Usuario actual) {
+        List<Compra> compras = actual.getRol() == Usuario.Rol.SUPERADMIN
+                ? compraRepository.findAll()
+                : compraRepository.findByUsuario_Id(actual.getId());
+        if (compras.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> compraIds = compras.stream().map(Compra::getId).toList();
+        Map<Long, List<Entrada>> entradasPorCompra = entradaRepository.findByCompra_IdIn(compraIds).stream()
+                .collect(Collectors.groupingBy(entrada -> entrada.getCompra().getId()));
+
+        return compras.stream()
+                .map(compra -> compraMapper.toResumen(
+                        compra,
+                        entradasPorCompra.getOrDefault(compra.getId(), List.of()),
+                        debeEnmascararDni(actual, compra)))
+                .toList();
     }
 
-    public List<Compra> findByUsuario(Usuario usuario) {
-        return compraRepository.findByUsuario_Id(usuario.getId());
+    /** Dueño o SUPERADMIN. El DNI ajeno se enmascara. */
+    public CompraDetalleDTO detalle(Usuario actual, Long id) {
+        Compra compra = findById(id);
+        boolean esPropietario = esPropietario(actual, compra);
+        if (!esPropietario && actual.getRol() != Usuario.Rol.SUPERADMIN) {
+            throw new AccesoDenegadoException("No tenés acceso a esta compra.");
+        }
+        return construirDetalle(compra, !esPropietario);
     }
 
     public Compra findById(Long id) {
@@ -80,7 +115,7 @@ public class CompraService {
      * la compra puede subirlo: un administrador puede consultarlo, pero no
      * modificar la operación de otra persona.
      */
-    public Compra guardarComprobante(Usuario actual, Long compraId, MultipartFile archivo) {
+    public CompraDetalleDTO guardarComprobante(Usuario actual, Long compraId, MultipartFile archivo) {
         Compra compra = findById(compraId);
         if (!esPropietario(actual, compra)) {
             throw new AccesoDenegadoException(
@@ -92,7 +127,8 @@ public class CompraService {
         compra.setComprobanteArchivo(guardado.nombreFisico());
         compra.setComprobanteNombre(guardado.nombreOriginal());
         compra.setComprobanteUrl("/compras/" + compra.getId() + "/comprobante");
-        return compraRepository.saveAndFlush(compra);
+        Compra actualizada = compraRepository.saveAndFlush(compra);
+        return construirDetalle(actualizada, false);
     }
 
     /**
@@ -120,6 +156,21 @@ public class CompraService {
                 comprobanteStorage.tipoContenido(compra.getComprobanteArchivo()));
     }
 
+    private CompraDetalleDTO construirDetalle(Compra compra, boolean enmascararDni) {
+        List<Entrada> entradas = entradaRepository.findByCompra_Id(compra.getId());
+        Map<Long, Ticket> ticketsPorEntrada = ticketRepository.findByEntrada_Compra_Id(compra.getId()).stream()
+                .filter(ticket -> ticket.getEntrada() != null)
+                .collect(Collectors.toMap(
+                        ticket -> ticket.getEntrada().getId(),
+                        ticket -> ticket,
+                        (primero, segundo) -> primero));
+        return compraMapper.toDetalle(compra, entradas, ticketsPorEntrada, enmascararDni);
+    }
+
+    private static boolean debeEnmascararDni(Usuario actual, Compra compra) {
+        return !esPropietario(actual, compra);
+    }
+
     private static boolean esPropietario(Usuario actual, Compra compra) {
         return actual != null
                 && compra.getUsuario() != null
@@ -129,7 +180,7 @@ public class CompraService {
     public record ComprobanteDescarga(Resource recurso, String nombre, String tipoContenido) {
     }
 
-    public Compra comprarEntradas(Usuario usuario, CompraRequest request) {
+    public CompraDetalleDTO comprarEntradas(Usuario usuario, CompraRequest request) {
         Funcion funcion = funcionRepository.findById(request.funcionId())
                 .orElseThrow(() -> new RecursoNoEncontradoException("Función no encontrada"));
 
@@ -198,7 +249,7 @@ public class CompraService {
         Compra confirmada = compraRepository.saveAndFlush(compra);
 
         publicarConfirmacion(confirmada, usuario, total, datos);
-        return confirmada;
+        return construirDetalle(confirmada, false);
     }
 
     /**
@@ -234,9 +285,11 @@ public class CompraService {
      */
     private void publicarConfirmacion(Compra compra, Usuario usuario,
             BigDecimal total, List<DatosTicket> datos) {
-        String email = compra.getTitularEmail() != null
-                ? compra.getTitularEmail()
-                : usuario.getEmail();
+        // En la demo el mail va al usuario logueado (se envia a si mismo).
+        // Si por algun motivo no tuviera email, se usa el del titular.
+        String email = usuario.getEmail() != null
+                ? usuario.getEmail()
+                : compra.getTitularEmail();
         String nombre = compra.getTitularNombre() != null
                 ? compra.getTitularNombre()
                 : usuario.getNombre();

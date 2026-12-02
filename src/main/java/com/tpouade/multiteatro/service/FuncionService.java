@@ -7,9 +7,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import com.tpouade.multiteatro.dto.AsientoFuncionDTO;
+import com.tpouade.multiteatro.exception.ConflictoException;
 import com.tpouade.multiteatro.exception.RecursoNoEncontradoException;
 import com.tpouade.multiteatro.model.Asiento;
 import com.tpouade.multiteatro.model.Funcion;
@@ -50,6 +52,23 @@ public class FuncionService {
         funcionRepository.deleteById(id);
     }
 
+    public void eliminar(Long id) {
+        Funcion funcion = funcionRepository.findById(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Función no encontrada"));
+
+        if (entradaRepository.existsByFuncion_Id(id)) {
+            throw new ConflictoException(
+                    "FUNCION_CON_ENTRADAS",
+                    "La función tiene entradas vendidas. No se puede eliminar.");
+        }
+
+        try {
+            funcionRepository.delete(funcion);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictoException("DATOS_RELACIONADOS", "No se puede eliminar la función por restricciones de datos relacionados.");
+        }
+    }
+
     /**
      * Mapa de butacas de una funcion (CU-04).
      *
@@ -62,13 +81,12 @@ public class FuncionService {
                 .orElseThrow(() -> new RecursoNoEncontradoException("Función no encontrada"));
 
         Set<Long> asientosOcupados = entradaRepository
-                .findByFuncion_IdAndEstado(funcionId, "ACTIVA")
+                .findByFuncion_IdAndEstadoNot(funcionId, "CANCELADA")
                 .stream()
                 .map(entrada -> entrada.getAsiento().getId())
                 .collect(Collectors.toSet());
 
         BigDecimal precioBase = BigDecimal.valueOf(funcion.getPrecio());
-
         return asientoRepository.findBySala_IdOrderByFilaAscNumeroAsc(funcion.getSala().getId())
                 .stream()
                 .map(asiento -> toDTO(asiento, precioBase, asientosOcupados.contains(asiento.getId())))

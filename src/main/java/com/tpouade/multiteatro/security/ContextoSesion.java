@@ -18,12 +18,20 @@ public class ContextoSesion {
         this.sesionService = sesionService;
     }
 
-    public Usuario usuarioActual(HttpServletRequest request) {
+    /** Devuelve el token del header Authorization, o null si no viene. */
+    public String tokenActual(HttpServletRequest request) {
         String header = request.getHeader("Authorization");
         if (header == null || !header.startsWith(PREFIX)) {
+            return null;
+        }
+        return header.substring(PREFIX.length()).trim();
+    }
+
+    public Usuario usuarioActual(HttpServletRequest request) {
+        String token = tokenActual(request);
+        if (token == null) {
             throw new NoAutenticadoException("Falta el header Authorization o no usa el prefijo 'Bearer '");
         }
-        String token = header.substring(PREFIX.length()).trim();
         Usuario usuario = sesionService.obtenerUsuarioPorToken(token);
         if (usuario == null) {
             throw new NoAutenticadoException("Token invalido o sesion expirada: volve a iniciar sesion con POST /api/auth/login");

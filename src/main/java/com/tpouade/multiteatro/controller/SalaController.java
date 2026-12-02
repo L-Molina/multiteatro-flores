@@ -77,6 +77,6 @@ public class SalaController {
         Usuario actual = contextoSesion.usuarioActual(request);
         Sala sala = salaService.findById(id).orElseThrow(() -> new RecursoNoEncontradoException("Sala no encontrada"));
         autorizacionService.requiereAdminDeTeatro(actual, sala.getTeatro());
-        salaService.deleteById(id);
+        salaService.eliminar(id);
     }
 }

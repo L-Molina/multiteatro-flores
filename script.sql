@@ -14,9 +14,38 @@
 --  fuente de verdad de la estructura de la base.
 --
 --  MIGRACION PARA UNA BASE YA EXISTENTE (no ejecutar en una base nueva):
+--  Punto 1.2: datos del titular, pago y comprobante en la compra.
 --      ALTER TABLE compra
+--        ADD COLUMN titular_nombre VARCHAR(150) NULL AFTER monto_total,
+--        ADD COLUMN titular_dni VARCHAR(20) NULL AFTER titular_nombre,
+--        ADD COLUMN titular_email VARCHAR(150) NULL AFTER titular_dni,
+--        ADD COLUMN titular_telefono VARCHAR(30) NULL AFTER titular_email,
+--        ADD COLUMN titular_localidad VARCHAR(100) NULL AFTER titular_telefono,
+--        ADD COLUMN metodo_pago VARCHAR(30) NULL AFTER titular_localidad,
+--        ADD COLUMN pago_label VARCHAR(60) NULL AFTER metodo_pago,
+--        ADD COLUMN comprobante_nombre VARCHAR(255) NULL AFTER pago_label,
 --        ADD COLUMN comprobante_url VARCHAR(255) NULL AFTER comprobante_nombre,
 --        ADD COLUMN comprobante_archivo VARCHAR(255) NULL AFTER comprobante_url;
+--  Punto 1.3: indice para el historial de compras por usuario y fecha.
+--      ALTER TABLE compra
+--        ADD KEY idx_compra_usuario_fecha (usuario_id, fecha);
+--  Punto 1.2: codigo canonico TCK-, auditoria de uso y compatibilidad.
+--      ALTER TABLE entrada
+--        ADD COLUMN usada_en DATETIME NULL AFTER estado,
+--        ADD COLUMN codigo_legado VARCHAR(50) NULL AFTER codigo,
+--        ADD UNIQUE KEY uq_entrada_codigo (codigo),
+--        ADD UNIQUE KEY uq_entrada_codigo_legado (codigo_legado);
+--      -- Conservar el codigo viejo para que una entrada ya impresa siga validando.
+--      UPDATE entrada SET codigo_legado = codigo WHERE codigo NOT LIKE 'TCK-%';
+--      UPDATE entrada
+--         SET codigo = CONCAT('TCK-', UPPER(SUBSTRING(REPLACE(codigo, 'MTF-', ''), 1, 10)))
+--       WHERE codigo NOT LIKE 'TCK-%';
+--      -- El ticket siempre copia el codigo canonico de su entrada.
+--      UPDATE ticket t JOIN entrada e ON t.entrada_id = e.id
+--         SET t.codigo = e.codigo;
+--      -- Una entrada USADA sigue ocupando su butaca (no se puede revender).
+--      ALTER TABLE entrada MODIFY COLUMN asiento_si_activa INT GENERATED ALWAYS AS
+--        (CASE WHEN estado IN ('ACTIVA','USADA') THEN asiento_id ELSE NULL END) STORED;
 -- =====================================================================
 
 SET NAMES utf8mb4;
@@ -151,6 +180,7 @@ CREATE TABLE compra (
     comprobante_url     VARCHAR(255),
     comprobante_archivo VARCHAR(255),
     KEY fk_compra_usuario (usuario_id),
+    KEY idx_compra_usuario_fecha (usuario_id, fecha),
     CONSTRAINT fk_compra_usuario FOREIGN KEY (usuario_id) REFERENCES usuario (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -158,11 +188,11 @@ CREATE TABLE compra (
 -- entrada — el ticket individual. Se genera al comprar (no se crea por API).
 --
 -- TRUCO CLAVE DEL MODELO — la columna generada asiento_si_activa:
---   asiento_si_activa = CASE WHEN estado = 'ACTIVA' THEN asiento_id ELSE NULL END
+--   asiento_si_activa = CASE WHEN estado IN ('ACTIVA','USADA') THEN asiento_id ELSE NULL END
 -- Con MySQL los NULL no cuentan como duplicados en un indice UNIQUE, asi que
 -- el indice unico (funcion_id, asiento_si_activa) permite muchas entradas
--- CANCELADAS del mismo asiento, pero impide DOS entradas ACTIVAS para el
--- mismo asiento en la misma funcion.
+-- CANCELADAS del mismo asiento, pero impide DOS entradas vigentes (activas o
+-- ya usadas) para el mismo asiento en la misma funcion.
 -- ---------------------------------------------------------------------
 CREATE TABLE entrada (
     id                BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -171,9 +201,13 @@ CREATE TABLE entrada (
     asiento_id        INT NOT NULL,
     precio_pagado     DECIMAL(10,2) NOT NULL,
     estado            VARCHAR(20) NOT NULL DEFAULT 'ACTIVA',
+    usada_en          DATETIME NULL,               -- auditoria del control de acceso
     asiento_si_activa INT GENERATED ALWAYS AS
-                      (CASE WHEN estado = 'ACTIVA' THEN asiento_id ELSE NULL END) STORED,
-    codigo            VARCHAR(50) NOT NULL,
+                      (CASE WHEN estado IN ('ACTIVA','USADA') THEN asiento_id ELSE NULL END) STORED,
+    codigo            VARCHAR(50) NOT NULL,        -- canonico: TCK-XXXXXXXXXX
+    codigo_legado     VARCHAR(50) NULL,            -- entradas emitidas antes de la migracion
+    UNIQUE KEY uq_entrada_codigo (codigo),
+    UNIQUE KEY uq_entrada_codigo_legado (codigo_legado),
     UNIQUE KEY uq_entrada_funcion_asiento_activa (funcion_id, asiento_si_activa),
     KEY fk_entrada_compra (compra_id),
     KEY fk_entrada_asiento (asiento_id),
@@ -373,29 +407,30 @@ INSERT INTO compra (id, usuario_id, fecha, estado, total, monto_total) VALUES
 -- Asientos de la sala 1: B1=6, B2=7, C3=13.
 -- Asientos de la sala 2: A2=27 (VIP), D1=41, D2=42, D3=43.
 INSERT INTO entrada (id, compra_id, funcion_id, asiento_id, precio_pagado, estado, codigo) VALUES
-  (1, 1, 1, 6,  30000.00, 'ACTIVA', 'E1A2B3C4D5F6'),
-  (2, 1, 1, 7,  30000.00, 'ACTIVA', 'E2A2B3C4D5F6'),
-  (3, 2, 2, 13, 20000.00, 'ACTIVA', 'E3A2B3C4D5F6'),
-  (4, 3, 8, 27, 16250.00, 'ACTIVA', 'E4A2B3C4D5F6'),
-  (5, 3, 8, 41, 12500.00, 'ACTIVA', 'E5A2B3C4D5F6'),
-  (6, 3, 8, 42, 12500.00, 'ACTIVA', 'E6A2B3C4D5F6'),
-  (7, 3, 8, 43, 12500.00, 'ACTIVA', 'E7A2B3C4D5F6');
+  (1, 1, 1, 6,  30000.00, 'ACTIVA', 'TCK-EJEMPLO001'),
+  (2, 1, 1, 7,  30000.00, 'ACTIVA', 'TCK-EJEMPLO002'),
+  (3, 2, 2, 13, 20000.00, 'ACTIVA', 'TCK-EJEMPLO003'),
+  (4, 3, 8, 27, 16250.00, 'ACTIVA', 'TCK-EJEMPLO004'),
+  (5, 3, 8, 41, 12500.00, 'ACTIVA', 'TCK-EJEMPLO005'),
+  (6, 3, 8, 42, 12500.00, 'ACTIVA', 'TCK-EJEMPLO006'),
+  (7, 3, 8, 43, 12500.00, 'ACTIVA', 'TCK-EJEMPLO007');
 
 -- Tickets: un comprobante por cada entrada, con snapshot de los datos.
+-- El codigo del ticket es exactamente el mismo que el de su entrada.
 INSERT INTO ticket (id, codigo, fecha_emision, obra_titulo, obra_clasificacion,
                     funcion_fecha_hora, teatro_nombre, sala_nombre,
                     butaca_fila, butaca_numero, precio_pagado, entrada_id) VALUES
-  (1, 'TCK-EJEMPLO0001', '2026-10-20 18:30:00', 'Toc Toc', 'ATP',
+  (1, 'TCK-EJEMPLO001', '2026-10-20 18:30:00', 'Toc Toc', 'ATP',
    '2026-11-06 20:00:00', 'Teatro de Las Nobles Bestias', 'Sala 1', 'B', 1, 30000.00, 1),
-  (2, 'TCK-EJEMPLO0002', '2026-10-20 18:30:00', 'Toc Toc', 'ATP',
+  (2, 'TCK-EJEMPLO002', '2026-10-20 18:30:00', 'Toc Toc', 'ATP',
    '2026-11-06 20:00:00', 'Teatro de Las Nobles Bestias', 'Sala 1', 'B', 2, 30000.00, 2),
-  (3, 'TCK-EJEMPLO0003', '2026-10-21 12:10:00', 'Pablo Picotto', '+18',
+  (3, 'TCK-EJEMPLO003', '2026-10-21 12:10:00', 'Pablo Picotto', '+18',
    '2026-11-07 21:00:00', 'Teatro de Las Nobles Bestias', 'Sala 1', 'C', 3, 20000.00, 3),
-  (4, 'TCK-EJEMPLO0004', '2026-10-22 09:45:00', 'Jammin', 'ATP',
+  (4, 'TCK-EJEMPLO004', '2026-10-22 09:45:00', 'Jammin', 'ATP',
    '2026-11-08 21:00:00', 'Teatro de Las Nobles Bestias', 'Sala 2', 'A', 2, 16250.00, 4),
-  (5, 'TCK-EJEMPLO0005', '2026-10-22 09:45:00', 'Jammin', 'ATP',
+  (5, 'TCK-EJEMPLO005', '2026-10-22 09:45:00', 'Jammin', 'ATP',
    '2026-11-08 21:00:00', 'Teatro de Las Nobles Bestias', 'Sala 2', 'D', 1, 12500.00, 5),
-  (6, 'TCK-EJEMPLO0006', '2026-10-22 09:45:00', 'Jammin', 'ATP',
+  (6, 'TCK-EJEMPLO006', '2026-10-22 09:45:00', 'Jammin', 'ATP',
    '2026-11-08 21:00:00', 'Teatro de Las Nobles Bestias', 'Sala 2', 'D', 2, 12500.00, 6),
-  (7, 'TCK-EJEMPLO0007', '2026-10-22 09:45:00', 'Jammin', 'ATP',
+  (7, 'TCK-EJEMPLO007', '2026-10-22 09:45:00', 'Jammin', 'ATP',
    '2026-11-08 21:00:00', 'Teatro de Las Nobles Bestias', 'Sala 2', 'D', 3, 12500.00, 7);

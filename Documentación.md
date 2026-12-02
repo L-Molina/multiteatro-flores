@@ -13,13 +13,14 @@ Sin esto, el navegador bloquea los `fetch` cuando el frontend corre en otro orig
 
 El token se obtiene con `POST /api/auth/login` y es un UUID. Si reiniciás la aplicación, los tokens emitidos dejan de funcionar y hay que hacer login de nuevo.
 
-No hay dos tipos de token ni expiración por tiempo. El mecanismo es:
+La sesión vence a las **8 horas de inactividad** (TTL deslizante, configurable con `app.sesion.ttl-minutos`). Cada request válida renueva el vencimiento. Un scheduler limpia los tokens vencidos cada 15 minutos (`app.sesion.limpiar-cada-ms`). El mecanismo es:
 
 1. `POST /api/auth/login` valida email + contraseña contra el hash BCrypt en la base.
-2. Si son correctos, se genera un UUID y se guarda en un `ConcurrentHashMap` (`SesionService`) asociado al usuario.
-3. `ContextoSesion` lee el header en cada request, busca el UUID en el mapa y devuelve el `Usuario`. Si no lo encuentra, lanza `NoAutenticadoException` → 401.
+2. Si son correctos, se genera un UUID y se guarda en un `ConcurrentHashMap` (`SesionService`) junto con `creadaEn` y `ultimaActividad`.
+3. `ContextoSesion` lee el header en cada request, busca el UUID en el mapa, valida que no haya vencido y devuelve el `Usuario`. Si no lo encuentra, lanza `NoAutenticadoException` → 401.
+4. `GET /api/auth/me` devuelve el usuario del token para que el frontend rehidrate la sesión al recargar.
 
-> **Para el frontend:** cualquier **401** significa "volvé a iniciar sesión". No asumas que una sesión sigue viva porque el servidor se puede haber reiniciado.
+> **Para el frontend:** cualquier **401** significa "volvé a iniciar sesión". No asumas que una sesión sigue viva porque el servidor se puede haber reiniciado o el token puede haber vencido por inactividad.
 
 ## 2. Roles y autorización
 
@@ -54,7 +55,7 @@ El resto de los `GET` exige login. En particular, el mapa de butacas (`GET /api/
 | `PUT/DELETE /api/teatros/{id}` (editar) | ✗ 401 | ✗ 403 | ✓ solo su teatro | ✓ |
 | `POST/PUT/DELETE /api/salas`, `/api/asientos`, `/api/funciones` | ✗ 401 | ✗ 403 | ✓ solo su teatro | ✓ |
 | `POST /api/compras` | ✗ 401 | ✓ | ✓ | ✓ |
-| `GET /api/compras`, `GET /api/entradas` | ✗ 401 | solo las propias | solo las propias | todas |
+| `GET /api/compras`, `GET /api/compras/{id}`, `GET /api/entradas` | ✗ 401 | solo las propias | solo las propias | todas |
 | `GET/POST/DELETE /api/usuarios` | ✗ 401 | ✗ 403 | ✗ 403 | ✓ |
 | `POST /api/usuarios` con `rol: CLIENTE` | ✗ 401 | ✓ | ✓ | ✓ |
 | `PUT /api/usuarios/{id}` | ✗ 401 | solo el propio | solo el propio | cualquiera |
@@ -66,15 +67,46 @@ El resto de los `GET` exige login. En particular, el mapa de butacas (`GET /api/
 | Código | Cuándo | Body |
 |---|---|---|
 | `200 OK` | Éxito. **Todos los writes devuelven 200**, no 201. | JSON con el recurso, o vacío en los DELETE |
-| `400 Bad Request` | Body inválido para una compra: sin asientos, asientos repetidos o de otra sala | Texto plano |
-| `401 Unauthorized` | Falta el header, no usa el prefijo `Bearer `, el token no existe (app reiniciada) o el login es incorrecto | Texto plano |
-| `403 Forbidden` | El rol no alcanza | Texto plano: `No tenés permisos para esta acción` / `No administrás este teatro` |
-| `404 Not Found` | El `id` de un recurso no existe | Texto plano: `Obra no encontrada`, `Función no encontrada`, etc. |
-| `409 Conflict` | El asiento ya fue comprado para esa función | Texto plano: `Uno de los asientos elegidos ya no está disponible para esta función` |
-| `500 Internal Server Error` | Falta un campo obligatorio en el body u otro error no controlado | Texto plano |
+| `400 Bad Request` | Body inválido, parámetro con formato incorrecto o falta un parámetro | JSON `ErrorResponse` |
+| `401 Unauthorized` | Falta el header, no usa el prefijo `Bearer `, el token no existe (app reiniciada) o el login es incorrecto | JSON `ErrorResponse` con `code: NO_AUTENTICADO` o `CREDENCIALES_INVALIDAS` |
+| `403 Forbidden` | El rol no alcanza | JSON `ErrorResponse` con `code: ACCESO_DENEGADO` |
+| `404 Not Found` | El `id` de un recurso no existe | JSON `ErrorResponse` con `code: RECURSO_NO_ENCONTRADO` |
+| `409 Conflict` | Asiento ya comprado o baja con dependencias | JSON `ErrorResponse` con el `code` de negocio |
+| `500 Internal Server Error` | Error inesperado no controlado | JSON `ErrorResponse` con `code: ERROR_INTERNO` |
 
-> Los errores son **texto plano**, no JSON. En el frontend hay que leer `response.text()` en los errores, no `response.json()`.
-> Un recurso inexistente ahora devuelve **404**, no 500.
+Todos los errores comparten el mismo contrato:
+
+```json
+{
+  "timestamp": "2026-12-02T05:27:18.203542Z",
+  "status": 409,
+  "error": "Conflict",
+  "code": "OBRA_CON_ENTRADAS",
+  "message": "La obra tiene funciones con entradas vendidas. No se puede eliminar.",
+  "path": "/api/obras/1"
+}
+```
+
+El frontend usa `data.message` para mostrar el motivo y `data.code` para distinguir el caso. Un recurso inexistente devuelve **404 JSON**, no 500.
+
+### 3.1 Reglas de borrado con dependencias
+
+| Recurso | Condición | Resultado |
+|---|---|---|
+| Obra | Tiene funciones con entradas | `409 OBRA_CON_ENTRADAS`, no se borra nada |
+| Obra | Tiene funciones sin entradas | `200`: borra las funciones y la obra en una transacción |
+| Obra | Sin funciones | `200`: borra la obra |
+| Función | Tiene entradas | `409 FUNCION_CON_ENTRADAS` |
+| Función | Sin entradas | `200`: borra la función |
+| Sala | Tiene funciones | `409 SALA_CON_FUNCIONES` |
+| Sala | Sin funciones, con asientos | `200`: borra los asientos y la sala |
+| Sala | Sin funciones ni asientos | `200`: borra la sala |
+| Teatro | Tiene salas | `409 TEATRO_CON_SALAS` |
+| Teatro | Sin salas | `200`: borra el teatro |
+| Asiento | Tiene entradas | `409 ASIENTO_CON_ENTRADAS` |
+| Asiento | Sin entradas | `200`: borra el asiento |
+
+No hay soft delete. Si una FK inesperada impide el borrado, el `GlobalExceptionHandler` responde `409 DATOS_RELACIONADOS` en vez de un `500`.
 
 ## 4. Convenciones de los bodies
 
@@ -89,7 +121,7 @@ El resto de los `GET` exige login. En particular, el mapa de butacas (`GET /api/
 
 ### 5.1 Auth — `/api/auth`
 
-Sin autenticación (excepto `logout`, que es tolerante si no mandás token).
+Requiere token (excepto `login` y `register`; `logout` es tolerante si no mandás token).
 
 #### `POST /api/auth/login`
 Devuelve el token. Es el único punto de entrada al sistema.
@@ -102,7 +134,8 @@ Response `200`:
 ```json
 {
   "token": "e08f5429-8a16-47d6-b3a9-1e688c599528",
-  "usuario": { "id": 1, "nombre": "Lautaro", "email": "superadmin@multiteatroflores.com", "rol": "SUPERADMIN" }
+  "usuario": { "id": 1, "nombre": "Lautaro", "email": "superadmin@multiteatroflores.com", "rol": "SUPERADMIN" },
+  "expiraEn": "2026-12-02T12:00:00Z"
 }
 ```
 Errores: `401 Credenciales inválidas` si el email no existe o la contraseña no coincide.
@@ -114,7 +147,19 @@ Request:
 ```json
 { "name": "Nuevo", "email": "nuevo@example.com", "password": "clave123" }
 ```
-Response `200`: el mismo `{ "token": ..., "usuario": ... }` que el login. Cualquier campo `rol` que se mande se **ignora**: siempre se crea `CLIENTE`.
+Response `200`: el mismo `{ "token": ..., "usuario": ..., "expiraEn": ... }` que el login. Cualquier campo `rol` que se mande se **ignora**: siempre se crea `CLIENTE`.
+
+#### `GET /api/auth/me`
+Requiere `Authorization: Bearer <token>`. Devuelve la identidad asociada al token para rehidratar la sesión del frontend al recargar.
+
+Response `200`:
+```json
+{
+  "usuario": { "id": 3, "nombre": "Usuario", "email": "usuario1@example.com", "rol": "CLIENTE" },
+  "expiraEn": "2026-12-02T12:00:00Z"
+}
+```
+Errores: `401 NO_AUTENTICADO` si falta el header, el token no existe (app reiniciada) o venció por inactividad.
 
 #### `POST /api/auth/logout`
 Sin body. Invalida el token en el mapa de sesiones. Response `200 {"mensaje":"Sesión cerrada"}`. Después de esto, usar el mismo token devuelve **401**.
@@ -136,6 +181,7 @@ Sin body. Invalida el token en el mapa de sesiones. Response `200 {"mensaje":"Se
 El `admin` **no se modifica** con este endpoint.
 
 #### `DELETE /api/teatros/{id}` — **solo SUPERADMIN** → `200` body vacío
+Si el teatro tiene salas responde `409 TEATRO_CON_SALAS` y no borra nada (ver §3.1).
 
 ### 5.3 Sala — `/api/salas`
 
@@ -154,6 +200,7 @@ El `admin` **no se modifica** con este endpoint.
 El `teatro` no se modifica.
 
 #### `DELETE /api/salas/{id}` — **admin del teatro** → `200` body vacío
+Si la sala tiene funciones responde `409 SALA_CON_FUNCIONES`. Si no tiene funciones, borra también sus asientos (ver §3.1).
 
 ### 5.4 Obra — `/api/obras`
 
@@ -180,6 +227,7 @@ Precios base de la base de ejemplo: teatral `$30.000`, stand-up `$20.000`, conci
 Se mandan los seis campos completos.
 
 #### `DELETE /api/obras/{id}` — **ADMIN o SUPERADMIN** → `200` body vacío
+Si alguna función de la obra tiene entradas responde `409 OBRA_CON_ENTRADAS` y no borra nada. Si todas las funciones están sin ventas, las borra junto con la obra en una transacción (ver §3.1).
 
 ### 5.5 Tipo de asiento — `/api/tipos-asiento`
 
@@ -216,6 +264,7 @@ El tipo de asiento ya **no guarda un precio absoluto**: guarda un **multiplicado
 La `sala` no se modifica.
 
 #### `DELETE /api/asientos/{id}` — **admin del teatro** → `200` body vacío
+Si el asiento tiene entradas responde `409 ASIENTO_CON_ENTRADAS` (ver §3.1).
 
 ### 5.7 Función — `/api/funciones`
 
@@ -269,13 +318,17 @@ Si se omite `precio`, la función hereda el precio base de la obra. El precio de
 Se pueden cambiar `fechaHora`, `precio`, `obra` y `sala`. Si se manda otra sala, se exige ser admin de ese teatro también.
 
 #### `DELETE /api/funciones/{id}` — **admin del teatro** → `200` body vacío
+Si la función tiene entradas responde `409 FUNCION_CON_ENTRADAS` (ver §3.1).
 
 ### 5.8 Compra — `/api/compras`
 
-#### `GET /api/compras` → `200` `[Compra]`
-`SUPERADMIN` ve todas las compras; cualquier otro rol solo las suyas.
+#### `GET /api/compras` → `200` `[CompraResumenDTO]`
+`SUPERADMIN` ve todas las compras; cualquier otro rol solo las suyas. El listado no carga las entradas: solo `cantidadEntradas`, `obraTitulo`, `funcionFechaHora` y `butacas` derivadas de la primera butaca.
 
-#### `POST /api/compras` — **cualquier usuario autenticado**
+#### `GET /api/compras/{id}` → `200` `CompraDetalleDTO`
+Dueño de la compra o `SUPERADMIN`; si no → `403`. Si no existe → `404`. Incluye las `entradas` con su asiento, función, sala/teatro y el snapshot del ticket. El DNI del titular se devuelve completo al dueño y enmascarado cuando un `SUPERADMIN` consulta una compra ajena.
+
+#### `POST /api/compras` → `201` `CompraDetalleDTO` — **cualquier usuario autenticado**
 ```json
 { "funcionId": 1, "asientoIds": [8, 9] }
 ```
@@ -287,6 +340,8 @@ Comportamiento:
 3. Por cada asiento genera una `Entrada` con `codigo` aleatorio de 12 caracteres, `estado: "ACTIVA"` y `precioPagado = precio de la función × multiplicador del tipo de asiento`.
 4. `total` y `montoTotal` = suma de esos precios.
 5. `saveAllAndFlush` dentro de una transacción: si algún asiento ya estaba vendido para esa función, se aborta toda la compra y se devuelve **409**.
+6. Se crea un `Ticket` por entrada dentro de la misma transacción; si falla, se revierte la compra.
+7. Se responde `201` con el mismo `CompraDetalleDTO` de `GET /api/compras/{id}`. El mail de confirmación se envía después del commit.
 
 Ejemplo: función de una obra teatral (`$30.000`) con un asiento Normal y uno VIP:
 `30.000 × 1.0 + 30.000 × 1.3 = $69.000`.
@@ -425,7 +480,7 @@ Hay **36 funciones** (`1`-`36`): dos por cada sala. Las funciones `1`, `2`, `3`,
 4. `POST /api/salas` → `POST /api/asientos` (×25) → `POST /api/funciones` (2 por sala).
 5. Login como `usuario1@example.com` → `{{token}}`.
 6. `GET /api/funciones/1/asientos` → las butacas B1 (`id 6`) y B2 (`id 7`) deben venir con `ocupado: true`.
-7. Elegir dos butacas libres, por ejemplo `8` y `9`, y ejecutar `POST /api/compras` `{"funcionId": 1, "asientoIds": [8, 9]}` → `200`.
+7. Elegir dos butacas libres, por ejemplo `8` y `9`, y ejecutar `POST /api/compras` `{"funcionId": 1, "asientoIds": [8, 9]}` → `201`.
 8. Repetir con un asiento ya comprado → **409**.
 9. `GET /api/entradas` para ver las propias; `DELETE /api/entradas/{id}` para liberar el asiento y ver que el mapa vuelve a mostrarlo libre.
 10. Probar un admin de otro teatro modificando una sala/función ajena → **403**.

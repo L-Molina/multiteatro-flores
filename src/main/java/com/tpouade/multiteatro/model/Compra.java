@@ -45,8 +45,9 @@ public class Compra {
 
     /**
      * El DNI no se serializa desde la entidad: GET /api/compras devuelve un
-     * CompraDTO que lo incluye completo para el dueño y enmascarado para las
-     * vistas administrativas. Así tampoco se filtra por la compra anidada en
+     * CompraResumenDTO (y el detalle un CompraDetalleDTO) que lo incluye
+     * completo para el dueño y enmascarado para un SUPERADMIN que consulta una
+     * compra ajena. Así tampoco se filtra por la compra anidada en
      * GET /api/entradas.
      */
     @JsonIgnore

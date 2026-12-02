@@ -80,9 +80,6 @@ public class TeatroController {
     public void deleteTeatro(@PathVariable Long id, HttpServletRequest request) {
         Usuario actual = contextoSesion.usuarioActual(request);
         autorizacionService.requiereRol(actual, Usuario.Rol.SUPERADMIN);
-        if (teatroService.findById(id).isEmpty()) {
-            throw new RecursoNoEncontradoException("Teatro no encontrado");
-        }
-        teatroService.deleteById(id);
+        teatroService.eliminar(id);
     }
 }
