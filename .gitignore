@@ -1,4 +1,6 @@
 HELP.md
+Documentación.md
+Multiteatro.postman_collection.json
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
