@@ -53,6 +53,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "SOLICITUD_INVALIDA", ex.getMessage(), request);
     }
 
+    @ExceptionHandler(ServicioNoDisponibleException.class)
+    public ResponseEntity<ErrorResponse> handleServicioNoDisponible(ServicioNoDisponibleException ex, HttpServletRequest request) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, "SERVICIO_NO_DISPONIBLE", ex.getMessage(), request);
+    }
+
     @ExceptionHandler(AsientoNoDisponibleException.class)
     public ResponseEntity<ErrorResponse> handleAsientoNoDisponible(AsientoNoDisponibleException ex, HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, "ASIENTO_NO_DISPONIBLE", ex.getMessage(), request);
@@ -70,7 +75,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleMaxUpload(MaxUploadSizeExceededException ex, HttpServletRequest request) {
-        return build(HttpStatus.BAD_REQUEST, "ARCHIVO_MUY_GRANDE", "El comprobante no puede superar los 2 MB.", request);
+        return build(HttpStatus.BAD_REQUEST, "ARCHIVO_MUY_GRANDE", "El archivo no puede superar los 2 MB.", request);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

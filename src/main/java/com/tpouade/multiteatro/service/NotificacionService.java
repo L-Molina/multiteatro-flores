@@ -21,6 +21,8 @@ import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 
+import com.tpouade.multiteatro.exception.ServicioNoDisponibleException;
+
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
@@ -45,14 +47,21 @@ public class NotificacionService {
 
     private final JavaMailSender mailSender;
     private final String remitente;
+    private final String bandejaContacto;
     private final boolean habilitado;
 
     public NotificacionService(JavaMailSender mailSender,
                                @Value("${mail.from}") String remitente,
+                               @Value("${mail.contacto:}") String bandejaContacto,
                                @Value("${mail.enabled:false}") boolean habilitado) {
         this.mailSender = mailSender;
         this.remitente = remitente;
+        this.bandejaContacto = bandejaContacto == null || bandejaContacto.isBlank()
+                ? remitente
+                : bandejaContacto.trim();
         this.habilitado = habilitado;
+        log.info("Notificaciones por mail: {} (remitente: {}, contacto: {})",
+                habilitado ? "habilitadas" : "deshabilitadas", remitente, this.bandejaContacto);
     }
 
     public void enviarConfirmacion(CompraConfirmadaEvent evento) {
@@ -99,6 +108,109 @@ public class NotificacionService {
             log.error("No se pudo enviar el mail de la compra {} a {}: {}",
                     evento.compraId(), evento.emailDestinatario(), e.getMessage());
         }
+    }
+
+    /**
+     * Envia la consulta del formulario de contacto a la bandeja del teatro
+     * (Reply-To = correo del visitante) y un acuse al visitante.
+     *
+     * A diferencia de la confirmacion de compra, aca el mail ES el negocio:
+     * si SMTP esta habilitado y falla, se propaga el error.
+     *
+     * @return true si salio por SMTP; false si solo se logueo (mail.enabled=false)
+     */
+    public boolean enviarConsultaContacto(String nombre, String email, String motivo, String mensaje) {
+        String asuntoInterno = "Consulta web: " + motivo;
+        String cuerpoTexto = construirConsultaTexto(nombre, email, motivo, mensaje);
+
+        if (!habilitado) {
+            log.info("""
+
+                    ===== MAIL CONTACTO (modo consola: mail.enabled=false) =====
+                    Para:      {}
+                    Reply-To:  {}
+                    Asunto:    {}
+                    {}
+                    ===========================================================
+                    """, bandejaContacto, email, asuntoInterno, cuerpoTexto);
+            return false;
+        }
+
+        try {
+            enviarHtml(
+                    bandejaContacto,
+                    email,
+                    asuntoInterno,
+                    construirConsultaHtml(nombre, email, motivo, mensaje));
+            log.info("Consulta de contacto de {} ({}) enviada a {}", nombre, email, bandejaContacto);
+        } catch (MailException | MessagingException e) {
+            log.error("No se pudo enviar la consulta de contacto de {}. "
+                    + "Revisá MAIL_USERNAME/MAIL_PASSWORD (debe ser una contraseña "
+                    + "de aplicación de Gmail de 16 caracteres).", email, e);
+            throw new ServicioNoDisponibleException(
+                    "No pudimos enviar tu consulta en este momento. Probá de nuevo en unos minutos o escribinos a "
+                            + bandejaContacto + ".");
+        }
+
+        try {
+            enviarHtml(
+                    email,
+                    null,
+                    "Recibimos tu consulta - Multiteatro Flores",
+                    construirAcuseHtml(nombre, motivo));
+        } catch (MailException | MessagingException e) {
+            log.warn("La consulta llegó a la bandeja pero falló el acuse a {}: {}", email, e.getMessage());
+        }
+        return true;
+    }
+
+    private void enviarHtml(String para, String replyTo, String asunto, String html)
+            throws MessagingException {
+        MimeMessage mime = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(mime, false, "UTF-8");
+        helper.setFrom(remitente);
+        helper.setTo(para);
+        if (replyTo != null && !replyTo.isBlank()) {
+            helper.setReplyTo(replyTo);
+        }
+        helper.setSubject(asunto);
+        helper.setText(html, true);
+        mailSender.send(mime);
+    }
+
+    private String construirConsultaTexto(String nombre, String email, String motivo, String mensaje) {
+        return """
+                Nombre:  %s
+                Correo:  %s
+                Motivo:  %s
+
+                %s
+                """.formatted(nombre, email, motivo, mensaje);
+    }
+
+    private String construirConsultaHtml(String nombre, String email, String motivo, String mensaje) {
+        return """
+                <div style="font-family:Arial,Helvetica,sans-serif;color:#16342a;max-width:640px;margin:0 auto;">
+                  <h2 style="margin:0 0 12px;">Nueva consulta del sitio</h2>
+                  <p><strong>Nombre:</strong> %s</p>
+                  <p><strong>Correo:</strong> %s</p>
+                  <p><strong>Motivo:</strong> %s</p>
+                  <p style="white-space:pre-wrap;border:1px solid #d7e5dc;border-radius:12px;padding:16px;">%s</p>
+                  <p style="font-size:12px;color:#5b7166;">Respondé a este correo para escribirle al visitante (Reply-To).</p>
+                </div>
+                """.formatted(escapar(nombre), escapar(email), escapar(motivo), escapar(mensaje));
+    }
+
+    private String construirAcuseHtml(String nombre, String motivo) {
+        return """
+                <div style="font-family:Arial,Helvetica,sans-serif;color:#16342a;max-width:640px;margin:0 auto;">
+                  <h2 style="margin:0 0 12px;">Recibimos tu consulta</h2>
+                  <p>Hola <strong>%s</strong>,</p>
+                  <p>Gracias por escribirnos. Tu mensaje sobre <strong>%s</strong> llegó a Multiteatro Flores
+                  y te vamos a responder a este mismo correo a la brevedad.</p>
+                  <p>El equipo de Multiteatro Flores</p>
+                </div>
+                """.formatted(escapar(nombre), escapar(motivo));
     }
 
     private List<QrAdjunto> generarQrs(CompraConfirmadaEvent evento) {

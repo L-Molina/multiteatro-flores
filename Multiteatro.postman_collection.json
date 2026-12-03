@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Multiteatro API",
-    "description": "Cheat sheet Postman - Multiteatro. Login primero: guarda el token en la variable {{token}} (automatica). Cartelera publica sin token: GET /api/obras, /api/funciones y /api/teatros. Teatros seed: t1..t6 | Salas: 1..18 (3 por teatro) | Obras: 1..10 | TipoAsiento: 1=Normal, 2=VIP | Funciones: 1..36 (2 por sala) | Asientos: 1..450 (25 por sala) | Usuarios: superadmin@multiteatroflores.com/superadmin123 (SUPERADMIN) | claudia@noblesbestias.com/admin123 (ADMIN t1) | usuario1@example.com/cliente123 (CLIENTE).",
+    "description": "Cheat sheet Postman - Multiteatro. Login primero: guarda el token en la variable {{token}} (automatica). Cartelera publica sin token: GET /api/obras, /api/funciones y /api/teatros. Contacto publico: POST /api/contacto. Teatros seed: t1..t6 | Salas: 1..18 (3 por teatro) | Obras: 1..10 | TipoAsiento: 1=Normal, 2=VIP | Funciones: 1..36 (2 por sala) | Asientos: 1..450 (25 por sala) | Usuarios: superadmin@multiteatroflores.com/superadmin123 (SUPERADMIN) | claudia@noblesbestias.com/admin123 (ADMIN t1) | usuario1@example.com/cliente123 (CLIENTE).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -207,6 +207,102 @@
             },
             "description": ""
           }
+        }
+      ]
+    },
+    {
+      "name": "0b) Contacto (sin token)",
+      "item": [
+        {
+          "name": "Enviar consulta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/contacto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "contacto"
+              ]
+            },
+            "description": "Publico. 200 {mensaje, enviadaPorMail}. Con mail.enabled=false queda en el log del backend.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Ana Perez\",\n  \"email\": \"ana@example.com\",\n  \"motivo\": \"Accesibilidad\",\n  \"mensaje\": \"Necesito informacion sobre rampas en sala.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('tiene mensaje', () => pm.expect(j.mensaje).to.be.a('string'));",
+                  "pm.test('enviadaPorMail es boolean', () => pm.expect(j.enviadaPorMail).to.be.a('boolean'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consulta invalida (mensaje corto)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/contacto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "contacto"
+              ]
+            },
+            "description": "Esperado 400 SOLICITUD_INVALIDA.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Ana Perez\",\n  \"email\": \"ana@example.com\",\n  \"motivo\": \"Accesibilidad\",\n  \"mensaje\": \"Hola\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "const j = pm.response.json();",
+                  "pm.test('code SOLICITUD_INVALIDA', () => pm.expect(j.code).to.eql('SOLICITUD_INVALIDA'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
         }
       ]
     },

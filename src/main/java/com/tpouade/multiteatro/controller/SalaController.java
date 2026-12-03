@@ -58,6 +58,10 @@ public class SalaController {
                 .orElseThrow(() -> new RecursoNoEncontradoException("Teatro no encontrado"));
         autorizacionService.requiereAdminDeTeatro(actual, teatro);
         sala.setTeatro(teatro);
+        if (sala.getLayout() == null || sala.getLayout().isBlank()) sala.setLayout("Platea central");
+        if (sala.getFilas() == null) sala.setFilas(5);
+        if (sala.getColumnas() == null) sala.setColumnas(5);
+        if (sala.getVipFilas() == null) sala.setVipFilas(1);
         return salaService.save(sala);
     }
 
@@ -69,6 +73,10 @@ public class SalaController {
 
         sala.setNombre(cambios.getNombre());
         sala.setCapacidad(cambios.getCapacidad());
+        if (cambios.getLayout() != null) sala.setLayout(cambios.getLayout());
+        if (cambios.getFilas() != null) sala.setFilas(cambios.getFilas());
+        if (cambios.getColumnas() != null) sala.setColumnas(cambios.getColumnas());
+        if (cambios.getVipFilas() != null) sala.setVipFilas(cambios.getVipFilas());
         return salaService.save(sala);
     }
 

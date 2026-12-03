@@ -38,3 +38,6 @@ build/
 
 ### Comprobantes subidos ###
 uploads/
+
+### Configuracion local con credenciales SMTP ###
+src/main/resources/application-local.properties

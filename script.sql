@@ -46,6 +46,22 @@
 --      -- Una entrada USADA sigue ocupando su butaca (no se puede revender).
 --      ALTER TABLE entrada MODIFY COLUMN asiento_si_activa INT GENERATED ALWAYS AS
 --        (CASE WHEN estado IN ('ACTIVA','USADA') THEN asiento_id ELSE NULL END) STORED;
+--  Punto 2.1: metadatos comerciales de obra y geometria de sala.
+--      ALTER TABLE obra
+--        ADD COLUMN imagen_url  VARCHAR(500) NULL AFTER duracion_minutos,
+--        ADD COLUMN afiche_url  VARCHAR(500) NULL AFTER imagen_url,
+--        ADD COLUMN elenco      VARCHAR(255) NULL AFTER afiche_url,
+--        ADD COLUMN genero      VARCHAR(100) NULL AFTER elenco,
+--        ADD COLUMN publicada   BOOLEAN NOT NULL DEFAULT TRUE AFTER genero,
+--        ADD COLUMN preventa    BOOLEAN NOT NULL DEFAULT TRUE AFTER publicada,
+--        ADD COLUMN layout      VARCHAR(100) NULL AFTER preventa;
+--      ALTER TABLE sala
+--        ADD COLUMN layout    VARCHAR(100) NOT NULL DEFAULT 'Platea central' AFTER capacidad,
+--        ADD COLUMN filas     INT NOT NULL DEFAULT 5 AFTER layout,
+--        ADD COLUMN columnas  INT NOT NULL DEFAULT 5 AFTER filas,
+--        ADD COLUMN vip_filas INT NOT NULL DEFAULT 1 AFTER columnas;
+--      -- Los datos de las 10 obras y los metadatos de las salas ya cargadas
+--      -- se completan con multiteatro/migracion_2_1.sql.
 -- =====================================================================
 
 SET NAMES utf8mb4;
@@ -97,6 +113,10 @@ CREATE TABLE sala (
     teatro_id INT NOT NULL,
     nombre    VARCHAR(50) NOT NULL,
     capacidad INT NOT NULL,
+    layout    VARCHAR(100) NOT NULL DEFAULT 'Platea central',
+    filas     INT NOT NULL DEFAULT 5,
+    columnas  INT NOT NULL DEFAULT 5,
+    vip_filas INT NOT NULL DEFAULT 1,
     KEY fk_sala_teatro (teatro_id),
     CONSTRAINT fk_sala_teatro FOREIGN KEY (teatro_id) REFERENCES teatro (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -124,7 +144,14 @@ CREATE TABLE obra (
     precio           DECIMAL(10,2) NOT NULL,
     clasificacion    VARCHAR(20)  NOT NULL,       -- ej. 'ATP', '+13', '+18'
     descripcion      VARCHAR(1000) DEFAULT NULL,
-    duracion_minutos INT NOT NULL
+    duracion_minutos INT NOT NULL,
+    imagen_url       VARCHAR(500) DEFAULT NULL,   -- imagen de la ficha/card
+    afiche_url       VARCHAR(500) DEFAULT NULL,   -- afiche vertical
+    elenco           VARCHAR(255) DEFAULT NULL,
+    genero           VARCHAR(100) DEFAULT NULL,   -- genero comercial de la cartelera
+    publicada        BOOLEAN NOT NULL DEFAULT TRUE,
+    preventa         BOOLEAN NOT NULL DEFAULT TRUE,
+    layout           VARCHAR(100) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ---------------------------------------------------------------------
@@ -283,13 +310,25 @@ INSERT INTO teatro (id, admin_usuario_id, nombre, direccion) VALUES
 -- ---------------------------------------------------------------------
 -- Salas: 3 por teatro. IDs 1-3 teatro 1, 4-6 teatro 2, etc.
 -- ---------------------------------------------------------------------
-INSERT INTO sala (id, teatro_id, nombre, capacidad) VALUES
-  (1, 1, 'Sala 1', 25), (2, 1, 'Sala 2', 25), (3, 1, 'Sala 3', 25),
-  (4, 2, 'Sala 1', 25), (5, 2, 'Sala 2', 25), (6, 2, 'Sala 3', 25),
-  (7, 3, 'Sala 1', 25), (8, 3, 'Sala 2', 25), (9, 3, 'Sala 3', 25),
-  (10, 4, 'Sala 1', 25), (11, 4, 'Sala 2', 25), (12, 4, 'Sala 3', 25),
-  (13, 5, 'Sala 1', 25), (14, 5, 'Sala 2', 25), (15, 5, 'Sala 3', 25),
-  (16, 6, 'Sala 1', 25), (17, 6, 'Sala 2', 25), (18, 6, 'Sala 3', 25);
+INSERT INTO sala (id, teatro_id, nombre, capacidad, layout, filas, columnas, vip_filas) VALUES
+  (1, 1, 'Sala 1', 25, 'Platea central', 5, 5, 1),
+  (2, 1, 'Sala 2', 25, 'Platea central', 5, 5, 1),
+  (3, 1, 'Sala 3', 25, 'Platea central', 5, 5, 1),
+  (4, 2, 'Sala 1', 25, 'Platea central', 5, 5, 1),
+  (5, 2, 'Sala 2', 25, 'Platea central', 5, 5, 1),
+  (6, 2, 'Sala 3', 25, 'Platea central', 5, 5, 1),
+  (7, 3, 'Sala 1', 25, 'Platea central', 5, 5, 1),
+  (8, 3, 'Sala 2', 25, 'Platea central', 5, 5, 1),
+  (9, 3, 'Sala 3', 25, 'Platea central', 5, 5, 1),
+  (10, 4, 'Sala 1', 25, 'Platea central', 5, 5, 1),
+  (11, 4, 'Sala 2', 25, 'Platea central', 5, 5, 1),
+  (12, 4, 'Sala 3', 25, 'Platea central', 5, 5, 1),
+  (13, 5, 'Sala 1', 25, 'Platea central', 5, 5, 1),
+  (14, 5, 'Sala 2', 25, 'Platea central', 5, 5, 1),
+  (15, 5, 'Sala 3', 25, 'Platea central', 5, 5, 1),
+  (16, 6, 'Sala 1', 25, 'Platea central', 5, 5, 1),
+  (17, 6, 'Sala 2', 25, 'Platea central', 5, 5, 1),
+  (18, 6, 'Sala 3', 25, 'Platea central', 5, 5, 1);
 
 -- ---------------------------------------------------------------------
 -- Tipos de asiento: Normal sin recargo, VIP +30%.
@@ -304,17 +343,38 @@ INSERT INTO tipo_asiento (id, nombre, multiplicador) VALUES
 --   STAND_UP  -> $20.000
 --   CONCIERTO -> $12.500
 -- ---------------------------------------------------------------------
-INSERT INTO obra (id, titulo, tipo, precio, clasificacion, descripcion, duracion_minutos) VALUES
-  (1,  'Toc Toc',                      'TEATRAL',   30000.00, 'ATP', 'Comedia de Laurent Baffie sobre un grupo de pacientes con TOC en la sala de espera de un psiquiatra.', 90),
-  (2,  'La Función Que Sale Mal',      'TEATRAL',   30000.00, '+13', 'Comedia de enredos donde nada sale como estaba previsto y el público forma parte del desastre.', 110),
-  (3,  'Odisea de Florencio Varela',   'TEATRAL',   30000.00, '+13', 'Aventura teatral inspirada en el viaje de Ulises, trasladada al conurbano bonaerense.', 100),
-  (4,  'Barrio Privado',               'TEATRAL',   30000.00, '+16', 'Drama intenso sobre vínculos, deudas y el peso del pasado en un pueblo del interior.', 105),
-  (5,  'Pablo Picotto',                'STAND_UP',  20000.00, '+18', 'Stand-up de observación sobre la vida cotidiana, la familia y los pequeños fracasos.', 75),
-  (6,  'Julian Bellese',               'STAND_UP',  20000.00, '+18', 'Stand-up con historias personales, redes sociales y anécdotas de gira.', 70),
-  (7,  'Turco Naim',                   'STAND_UP',  20000.00, '+18', 'Stand-up sobre costumbres, identidad y convivencia en Buenos Aires.', 75),
-  (8,  'Jammin',                       'CONCIERTO', 12500.00, 'ATP', 'Concierto de reggae y fusión en formato banda completa.', 120),
-  (9,  'Niño Salvaje',                 'CONCIERTO', 12500.00, 'ATP', 'Show de rock alternativo con puesta en escena audiovisual.', 100),
-  (10, 'Experiencia Beatle',           'CONCIERTO', 12500.00, 'ATP', 'Tributo sinfónico al repertorio de The Beatles.', 110);
+INSERT INTO obra (id, titulo, tipo, precio, clasificacion, descripcion, duracion_minutos,
+                  imagen_url, afiche_url, elenco, genero, publicada, preventa, layout) VALUES
+  (1,  'Toc Toc',                    'TEATRAL',   30000.00, 'ATP', 'Comedia de Laurent Baffie sobre un grupo de pacientes con TOC en la sala de espera de un psiquiatra.', 90,
+   '/assets/obras/toc-toc.jpg', '/assets/obras/toc-toc.jpg',
+   'De Laurent Baffie • Comedia', 'Teatro • Comedia', TRUE, TRUE, 'Platea central'),
+  (2,  'La Función Que Sale Mal',    'TEATRAL',   30000.00, '+13', 'Comedia de enredos donde nada sale como estaba previsto y el público forma parte del desastre.', 110,
+   '/assets/obras/LA-FUNCION-QUE-SALE-MAL.jpg', '/assets/obras/LA-FUNCION-QUE-SALE-MAL.jpg',
+   'De Henry Lewis, Jonathan Sayer y Henry Shields', 'Teatro • Comedia de enredos', TRUE, TRUE, 'Platea central'),
+  (3,  'Odisea de Florencio Varela', 'TEATRAL',   30000.00, '+13', 'Aventura teatral inspirada en el viaje de Ulises, trasladada al conurbano bonaerense.', 100,
+   '/assets/obras/la-odisea-de-florencio-varela.jpg', '/assets/obras/la-odisea-de-florencio-varela.jpg',
+   'Dir. Mariano Bragan', 'Teatro • Aventura', TRUE, TRUE, 'Platea central'),
+  (4,  'Barrio Privado',             'TEATRAL',   30000.00, '+16', 'Drama intenso sobre vínculos, deudas y el peso del pasado en un pueblo del interior.', 105,
+   '/assets/obras/barrio-privado.webp', '/assets/obras/barrio-privado.webp',
+   'De Alicia Fuentes', 'Teatro • Drama', TRUE, TRUE, 'Platea central'),
+  (5,  'Pablo Picotto',              'STAND_UP',  20000.00, '+18', 'Stand-up de observación sobre la vida cotidiana, la familia y los pequeños fracasos.', 75,
+   '/assets/obras/pablo-picotto.webp', '/assets/obras/pablo-picotto.webp',
+   'Stand-up de observación', 'Stand-Up', TRUE, TRUE, 'Platea central'),
+  (6,  'Julian Bellese',             'STAND_UP',  20000.00, '+18', 'Stand-up con historias personales, redes sociales y anécdotas de gira.', 70,
+   '/assets/obras/julian-bellese.webp', '/assets/obras/julian-bellese.webp',
+   'Stand-up comedy', 'Stand-Up', TRUE, TRUE, 'Platea central'),
+  (7,  'Turco Naim',                 'STAND_UP',  20000.00, '+18', 'Stand-up sobre costumbres, identidad y convivencia en Buenos Aires.', 75,
+   '/assets/obras/turco-naim.webp', '/assets/obras/turco-naim.webp',
+   'Un turco suelto!', 'Stand-Up', TRUE, TRUE, 'Platea central'),
+  (8,  'Jammin',                     'CONCIERTO', 12500.00, 'ATP', 'Concierto de reggae y fusión en formato banda completa.', 120,
+   '/assets/obras/Jammin-1.jpeg', '/assets/obras/Jammin-2.jpeg',
+   'Banda de pop-rock', 'Concierto • Pop Rock', TRUE, TRUE, 'Platea central'),
+  (9,  'Niño Salvaje',               'CONCIERTO', 12500.00, 'ATP', 'Show de rock alternativo con puesta en escena audiovisual.', 100,
+   '/assets/obras/nino-salvaje-1.jpeg', '/assets/obras/nino-salvaje-2.jpeg',
+   'Rock alternativo • AFTERTINA', 'Concierto • Rock Alternativo', TRUE, TRUE, 'Platea central'),
+  (10, 'Experiencia Beatle',         'CONCIERTO', 12500.00, 'ATP', 'Tributo sinfónico al repertorio de The Beatles.', 110,
+   '/assets/obras/beatles-2.jpeg', '/assets/obras/beatles-1.jpeg',
+   'Tributo a The Beatles', 'Concierto • Tributo', TRUE, TRUE, 'Platea central');
 
 -- ---------------------------------------------------------------------
 -- Asientos: cada una de las 18 salas tiene 25 butacas (5x5).

@@ -41,6 +41,7 @@ Para que un visitante pueda ver la cartelera antes de registrarse, estos endpoin
 - `GET /api/obras` y `GET /api/obras/{id}`
 - `GET /api/funciones` y `GET /api/funciones/{id}`
 - `GET /api/teatros` y `GET /api/teatros/{id}`
+- `POST /api/contacto`
 
 El resto de los `GET` exige login. En particular, el mapa de butacas (`GET /api/funciones/{id}/asientos`) exige token: la compra se decide después de elegir teatro y butaca, y a partir de ahí el usuario ya tiene que estar registrado.
 
@@ -49,6 +50,7 @@ El resto de los `GET` exige login. En particular, el mapa de butacas (`GET /api/
 | Endpoint family | Sin token | CLIENTE | ADMIN | SUPERADMIN |
 |---|:---:|:---:|:---:|:---:|
 | `GET /api/obras`, `/api/funciones`, `/api/teatros` | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/contacto` | ✓ | ✓ | ✓ | ✓ |
 | `GET` de salas, asientos, tipos-asiento y mapa de butacas | ✗ 401 | ✓ | ✓ | ✓ |
 | `POST/PUT/DELETE /api/obras`, `/api/tipos-asiento` | ✗ 401 | ✗ 403 | ✓ | ✓ |
 | `POST/PUT/DELETE /api/teatros` (crear/borrar) | ✗ 401 | ✗ 403 | ✗ 403 | ✓ |
@@ -73,6 +75,7 @@ El resto de los `GET` exige login. En particular, el mapa de butacas (`GET /api/
 | `404 Not Found` | El `id` de un recurso no existe | JSON `ErrorResponse` con `code: RECURSO_NO_ENCONTRADO` |
 | `409 Conflict` | Asiento ya comprado o baja con dependencias | JSON `ErrorResponse` con el `code` de negocio |
 | `500 Internal Server Error` | Error inesperado no controlado | JSON `ErrorResponse` con `code: ERROR_INTERNO` |
+| `503 Service Unavailable` | SMTP habilitado pero el envío del formulario de contacto falló | JSON `ErrorResponse` con `code: SERVICIO_NO_DISPONIBLE` |
 
 Todos los errores comparten el mismo contrato:
 
@@ -394,6 +397,27 @@ El campo se llama `passwordHash` pero el valor va **en texto plano**: el control
 
 #### `DELETE /api/usuarios/{id}` — **solo SUPERADMIN** → `200` body vacío
 
+### 5.12 Contacto — `/api/contacto`
+
+Público: no exige token. El front lo usa desde `/contacto`.
+
+#### `POST /api/contacto` → `200`
+
+```json
+{ "nombre": "Ana Perez", "email": "ana@example.com", "motivo": "Accesibilidad", "mensaje": "Necesito información sobre rampas en sala." }
+```
+
+Campos: `nombre` (3–80, solo letras), `email` válido, `motivo` de la lista (`Consulta sobre una compra`, `Cambio o cancelación de función`, `Accesibilidad`, `Alianzas con teatros`, `Otro`), `mensaje` (10–1000).
+
+Response `200`:
+```json
+{ "mensaje": "Recibimos tu consulta y te responderemos por correo.", "enviadaPorMail": true }
+```
+
+Con `mail.enabled=false` responde `200` igual y `enviadaPorMail: false`: el mail se imprime en el log del backend (mismo criterio que la confirmación de compra). Con `mail.enabled=true` manda dos correos: uno a `mail.contacto` (Reply-To del visitante) y un acuse al visitante. Si SMTP falla → `503 SERVICIO_NO_DISPONIBLE`. Body inválido → `400 SOLICITUD_INVALIDA`.
+
+Para correo real: `MAIL_ENABLED=true`, `MAIL_USERNAME`, `MAIL_PASSWORD` (contraseña de aplicación de Gmail) y, si hace falta, `MAIL_CONTACTO` (bandeja que recibe las consultas; por defecto el mismo remitente SMTP).
+
 ---
 
 ## 6. Modelo de datos (resumen)
@@ -402,10 +426,10 @@ El campo se llama `passwordHash` pero el valor va **en texto plano**: el control
 |---|---|---|
 | `Usuario` | `id`, `nombre`, `email`, `passwordHash`, `rol` | — |
 | `Teatro` | `id`, `nombre`, `direccion` | `admin` → `Usuario` (`admin_usuario_id`) |
-| `Sala` | `id`, `nombre`, `capacidad` | `teatro` → `Teatro` |
+| `Sala` | `id`, `nombre`, `capacidad`, `layout`, `filas`, `columnas`, `vipFilas` | `teatro` → `Teatro` |
 | `Asiento` | `id`, `fila`, `numero` | `sala` → `Sala`, `tipoAsiento` → `TipoAsiento` |
 | `TipoAsiento` | `id`, `nombre`, `multiplicador` | — |
-| `Obra` | `id`, `titulo`, `tipo`, `precio`, `clasificacion`, `descripcion`, `duracionMinutos` | — |
+| `Obra` | `id`, `titulo`, `tipo`, `precio`, `clasificacion`, `descripcion`, `duracionMinutos`, `imagenUrl`, `aficheUrl`, `elenco`, `genero`, `publicada`, `preventa`, `layout` | — |
 | `Funcion` | `id`, `fechaHora`, `precio` | `obra` → `Obra`, `sala` → `Sala` |
 | `Compra` | `id`, `fecha`, `total`, `montoTotal`, `estado` | `usuario` → `Usuario` |
 | `Entrada` | `id`, `codigo`, `precioPagado`, `estado` | `compra` → `Compra`, `funcion` → `Funcion`, `asiento` → `Asiento` |
@@ -414,6 +438,10 @@ El campo se llama `passwordHash` pero el valor va **en texto plano**: el control
 ## 7. Datos de ejemplo (base `multiteatro_db`)
 
 El `script.sql` **borra y recrea las tablas** para poder correrlo varias veces. Deja siempre estos datos.
+
+> Si la base ya existe y no querés borrarla, corré una sola vez `migracion_2_1.sql`. Agrega las
+> columnas de imagen/elenco/género/flags en `obra`, las de layout/geometría en `sala`, completa los
+> metadatos de las 10 obras semilla y calcula filas/columnas/VIP de cada sala desde sus butacas.
 
 ### Usuarios
 

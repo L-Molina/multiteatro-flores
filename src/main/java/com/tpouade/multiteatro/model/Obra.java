@@ -41,6 +41,32 @@ public class Obra {
     private Integer duracionMinutos;
 
     /**
+     * Metadatos comerciales de la obra. Antes vivian solo en el catalogo local
+     * del frontend (src/data/catalogo.js); ahora la base es la fuente de verdad
+     * para que una obra nueva no dependa de su id para tener imagen o elenco.
+     */
+    @Column(name = "imagen_url", length = 500)
+    private String imagenUrl;
+
+    @Column(name = "afiche_url", length = 500)
+    private String aficheUrl;
+
+    @Column(length = 255)
+    private String elenco;
+
+    @Column(length = 100)
+    private String genero;
+
+    @Column(nullable = false)
+    private Boolean publicada;
+
+    @Column(nullable = false)
+    private Boolean preventa;
+
+    @Column(length = 100)
+    private String layout;
+
+    /**
      * Las tres categorias comerciales que comparten la tabla obra.
      * El precio base de cada obra sale de aca: teatral $30.000,
      * stand-up $20.000 y concierto $12.500 (ver script.sql).

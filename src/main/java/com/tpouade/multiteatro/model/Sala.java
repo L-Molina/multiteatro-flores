@@ -25,6 +25,23 @@ public class Sala {
     @Column(nullable = false)
     private Integer capacidad;
 
+    /**
+     * Geometria y layout de la sala como dato persistido. Antes el frontend
+     * derivaba filas/columnas/VIP de las butacas y tomaba el layout del
+     * catalogo local; ahora la sala puede administrarse sin depender de eso.
+     */
+    @Column(length = 100)
+    private String layout;
+
+    @Column(nullable = false)
+    private Integer filas;
+
+    @Column(nullable = false)
+    private Integer columnas;
+
+    @Column(name = "vip_filas", nullable = false)
+    private Integer vipFilas;
+
     @ManyToOne
     @JoinColumn(name = "teatro_id")
     private Teatro teatro;
