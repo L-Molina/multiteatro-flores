@@ -26,9 +26,8 @@ public class Sala {
     private Integer capacidad;
 
     /**
-     * Geometria y layout de la sala como dato persistido. Antes el frontend
-     * derivaba filas/columnas/VIP de las butacas y tomaba el layout del
-     * catalogo local; ahora la sala puede administrarse sin depender de eso.
+     * Geometria y layout de la sala como dato persistido. El frontend ya no
+     * mantiene valores locales: filas, columnas, VIP y layout vienen de la API.
      */
     @Column(length = 100)
     private String layout;

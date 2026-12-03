@@ -45,6 +45,9 @@ class CompraMapperTest {
         assertEquals("****3456", resumen.titularDni());
         assertEquals(1, resumen.cantidadEntradas());
         assertEquals("Toc Toc", resumen.obraTitulo());
+        assertEquals("/assets/obras/toc-toc.jpg", resumen.obraImagenUrl());
+        assertEquals("/assets/obras/toc-toc.jpg", resumen.obraAficheUrl());
+        assertEquals("Teatro • Comedia", resumen.obraGenero());
         assertEquals(FUNCION, resumen.funcionFechaHora());
         assertEquals(List.of("B-1"), resumen.butacas());
     }
@@ -71,6 +74,9 @@ class CompraMapperTest {
         assertEquals(1.3, item.asiento().tipoAsiento().multiplicador());
         assertEquals("Toc Toc", item.funcion().obra().titulo());
         assertEquals(Obra.Tipo.TEATRAL, item.funcion().obra().tipo());
+        assertEquals("/assets/obras/toc-toc.jpg", item.funcion().obra().imagenUrl());
+        assertEquals("/assets/obras/toc-toc.jpg", item.funcion().obra().aficheUrl());
+        assertEquals("Teatro • Comedia", item.funcion().obra().genero());
         assertEquals("Teatro de Las Nobles Bestias", item.funcion().sala().teatro().nombre());
         assertEquals("MTF-9F2C1A7B4E60", item.ticket().codigo());
         assertEquals("MTF-9F2C1A7B4E60", item.ticket().entradaCodigo());
@@ -129,6 +135,9 @@ class CompraMapperTest {
         obra.setTipo(Obra.Tipo.TEATRAL);
         obra.setClasificacion("ATP");
         obra.setDuracionMinutos(90);
+        obra.setImagenUrl("/assets/obras/toc-toc.jpg");
+        obra.setAficheUrl("/assets/obras/toc-toc.jpg");
+        obra.setGenero("Teatro • Comedia");
 
         Funcion funcion = new Funcion();
         funcion.setId(1L);

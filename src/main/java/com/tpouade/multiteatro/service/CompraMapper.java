@@ -35,6 +35,9 @@ public class CompraMapper {
 
         String obraTitulo = obra != null ? obra.getTitulo() : null;
         Long obraId = obra != null ? obra.getId() : null;
+        String obraImagenUrl = obra != null ? obra.getImagenUrl() : null;
+        String obraAficheUrl = obra != null ? obra.getAficheUrl() : null;
+        String obraGenero = obra != null ? obra.getGenero() : null;
         LocalDateTime funcionFechaHora = funcion != null ? funcion.getFechaHora() : null;
         String teatroNombre = teatro != null ? teatro.getNombre() : null;
         String salaNombre = sala != null ? sala.getNombre() : null;
@@ -63,6 +66,9 @@ public class CompraMapper {
                 ordenadas.size(),
                 obraTitulo,
                 obraId,
+                obraImagenUrl,
+                obraAficheUrl,
+                obraGenero,
                 funcionFechaHora,
                 teatroNombre,
                 salaNombre,

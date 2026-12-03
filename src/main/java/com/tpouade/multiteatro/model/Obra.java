@@ -41,9 +41,9 @@ public class Obra {
     private Integer duracionMinutos;
 
     /**
-     * Metadatos comerciales de la obra. Antes vivian solo en el catalogo local
-     * del frontend (src/data/catalogo.js); ahora la base es la fuente de verdad
-     * para que una obra nueva no dependa de su id para tener imagen o elenco.
+     * Metadatos comerciales de la obra. La base es la unica fuente de verdad
+     * para que una obra nueva no dependa de datos locales del frontend para
+     * tener imagen, elenco o genero.
      */
     @Column(name = "imagen_url", length = 500)
     private String imagenUrl;

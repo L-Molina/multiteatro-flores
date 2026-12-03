@@ -89,7 +89,10 @@ public record EntradaDetalleDTO(
             Obra.Tipo tipo,
             String clasificacion,
             String descripcion,
-            Integer duracionMinutos) {
+            Integer duracionMinutos,
+            String imagenUrl,
+            String aficheUrl,
+            String genero) {
 
         public static ObraDTO from(Obra obra) {
             if (obra == null) {
@@ -101,7 +104,10 @@ public record EntradaDetalleDTO(
                     obra.getTipo(),
                     obra.getClasificacion(),
                     obra.getDescripcion(),
-                    obra.getDuracionMinutos());
+                    obra.getDuracionMinutos(),
+                    obra.getImagenUrl(),
+                    obra.getAficheUrl(),
+                    obra.getGenero());
         }
     }
 
